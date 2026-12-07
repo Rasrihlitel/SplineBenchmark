@@ -207,16 +207,16 @@ void sweepBlockThomas(
 				const Real CF = Real(2) * (AF + BF);
 				const Real FF = Real(6) * (dl[t + 1] - dl[t]);
 
-				Real den = CF + AF * af;
-				af = -BF / den;
-				bf = (FF - AF * bf) / den;
-				gf = -AF * gf / den;
+				Real inv = Real(1) / (CF + AF * af);
+				af = -BF * inv;
+				bf = (FF - AF * bf) * inv;
+				gf = -AF * gf * inv;
 				//Обратный ход
 				if (iB == iF) {
-					den = CF + BF * ab;
-					ab = -AF / den;
-					bb = (FF - BF * bb) / den;
-					gb = -BF * gb / den;
+					inv = Real(1) / (CF + BF * ab);
+					ab = -AF * inv;
+					bb = (FF - BF * bb) * inv;
+					gb = -BF * gb * inv;
 				}
 				else {
 					const size_t tB = iB - lb;
@@ -225,10 +225,10 @@ void sweepBlockThomas(
 					const Real CB = Real(2) * (AB + BB);
 					const Real FB = Real(6) * (dl[tB + 1] - dl[tB]);
 
-					den = CB + BB * ab;
-					ab = -AB / den;
-					bb = (FB - BB * bb) / den;
-					gb = -BB * gb / den;
+					inv = Real(1) / (CB + BB * ab);
+					ab = -AB * inv;
+					bb = (FB - BB * bb) * inv;
+					gb = -BB * gb * inv;
 				}
 			}
 			rcL[b] = gf; rcR[b] = af; rc0[b] = bf;
@@ -263,7 +263,7 @@ void sweepBlockThomas(
 					dp[i] = (S[i] - P[i] * dp[i - 1]) / den;
 				}
 				z[mInt] = dp[mInt - 1];
-				for (size_t i = mInt - 2; i >= 0; --i)
+				for (long long i = mInt - 2; i >= 0; --i)
 					z[i + 1] = dp[i] - cp[i] * z[i + 2];
 				for (size_t b = 1; b < M; ++b)
 					ws.coef.c[bnd[b]] = z[b];
@@ -293,9 +293,9 @@ void sweepBlockThomas(
 				const Real C = Real(2) * (A + B);
 				const Real F = Real(6) * (dl[t + 1] - dl[t]);
 
-				const Real den = C - A * aPrev;
-				const Real ai = B / den;
-				const Real bi = ((i == lb) ? (F - A * L) : (F - A * bPrev)) / den;
+				const Real inv = Real(1) / (C - A * aPrev);
+				const Real ai = B * inv;
+				const Real bi = ((i == lb) ? (F - A * L) : (F - A * bPrev)) * inv;
 				alpha[t] = ai;
 				beta[t] = bi;
 				aPrev = ai;
@@ -334,14 +334,17 @@ void computeBD(
 const splineCoeff& createSpline(
 	const std::vector<Real>& x,
 	const std::vector<Real>& y,
-	SplineWorkspace& ws,
-	Methods method
+	SplineWorkspace& ws
 ) {
 	const size_t size = x.size();
 	ws.resize(size);
-	if (method == Methods::Thomas) sweepMethod(x, y, ws);
-	else if (method == Methods::BlockThomas) sweepBlockThomas(x, y, ws, 4096);
-	else cyclicReductionMethod(x, y, ws);
+#if SPLINE_METHOD == 0
+	sweepMethod(x, y, ws);
+#elif SPLINE_METHOD == 1
+	cyclicReductionMethod(x, y, ws);
+#else
+	sweepBlockThomas(x, y, ws);
+#endif
 	computeBD(x, y, ws);
 	return ws.coef;
 }
@@ -350,11 +353,10 @@ const splineCoeff& createSpline(
 const splineCoeff& calculateLoop(
 	std::vector<Real>& x,
 	std::vector<Real>& y,
-	SplineWorkspace& ws,
-	Methods method
+	SplineWorkspace& ws
 ) {
 	prepareCoord(x, y);
-	return createSpline(x, y, ws, method);
+	return createSpline(x, y, ws);
 }
 
 //Нахождение интервала

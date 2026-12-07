@@ -35,12 +35,6 @@ struct SplineWorkspace {
 	}
 };
 
-enum class Methods {
-	Thomas,
-	PCR,
-	BlockThomas
-};
-
 //-----------------Подготовка данных-----------------//
 
 //Подготовка входных координат
@@ -81,16 +75,14 @@ void cyclicReductionMethod(
 const splineCoeff& createSpline(
 	const std::vector<Real>& x,
 	const std::vector<Real>& y,
-	SplineWorkspace& ws,
-	Methods method = Methods::Thomas
+	SplineWorkspace& ws
 );
 
 //Полный цикл вычисления
 const splineCoeff& calculateLoop(
 	std::vector<Real>& x,
 	std::vector<Real>& y,
-	SplineWorkspace& ws,
-	Methods method = Methods::Thomas
+	SplineWorkspace& ws
 );
 
 //-----------------Вычисления в точках-----------------//

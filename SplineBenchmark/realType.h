@@ -2,6 +2,7 @@
 #ifndef REALTYPE_H
 #define REALTYPE_H
 
+//Выбор типа данных
 #define USE_FLOAT
 
 #ifdef USE_FLOAT
@@ -12,6 +13,11 @@
 	using Real = double;
 	constexpr Real TEST_EPS = 1e-10;
 	constexpr int  PRINT_PREC = 10;
+#endif
+
+//Выбор метода
+#ifndef SPLINE_METHOD
+#define SPLINE_METHOD 2   //0 = Thomas, 1 = PCR, 2 = BlockThomas
 #endif
 
 #endif //REALTYPE_H
