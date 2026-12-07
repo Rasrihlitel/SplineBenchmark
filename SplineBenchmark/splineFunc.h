@@ -37,7 +37,8 @@ struct SplineWorkspace {
 
 enum class Methods {
 	Thomas,
-	PCR
+	PCR,
+	BlockThomas
 };
 
 //-----------------Подготовка данных-----------------//
@@ -54,21 +55,19 @@ void sweepMethod(
 	SplineWorkspace& ws
 );
 
+//Решение трехдиагональной матрицы блочным методом (Spike)
+void sweepBlockThomas(
+	const std::vector<Real>& x,
+	const std::vector<Real>& y,
+	SplineWorkspace& ws,
+	int blockInterior = 4096
+);
+
 //Вычисление коэффициентов b и d
 void computeBD(
 	const std::vector<Real>& x,
 	const std::vector<Real>& y,
 	SplineWorkspace& ws
-);
-
-//Решение трехдиагональной матрицы методом циклической редукции
-//outOffset - индекс в x, с которого записывается решение
-void cyclicReductionParallel(
-	std::vector<Real>& a,
-	std::vector<Real>& b,
-	std::vector<Real>& c,
-	std::vector<Real>& d,
-	std::vector<Real>& x
 );
 
 //Обертка-подготовка для метода циклической редукции

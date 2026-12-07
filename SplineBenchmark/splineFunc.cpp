@@ -118,6 +118,7 @@ void cyclicReductionMethod(
     SplineWorkspace& ws
 ) {
     const size_t size = x.size();
+	//Если меньше 3, то долго будет работать, поэтому выходим
     if (size < 3) {
         ws.coef.c[0] = ws.coef.c[size - 1] = Real(0);
         return;
@@ -134,6 +135,184 @@ void cyclicReductionMethod(
     cyclicReductionParallel(ws.PCR_a, ws.PCR_b, ws.PCR_c, ws.PCR_d, ws.coef.c);
     ws.coef.c[0] = Real(0);
     ws.coef.c[size - 1] = Real(0);
+}
+
+//Блочный метод прогонки - Spike
+void sweepBlockThomas(
+	const std::vector<Real>& x,
+	const std::vector<Real>& y,
+	SplineWorkspace& ws,
+	int blockInterior
+) {
+	const size_t size = x.size();
+	//Если меньше 3, то сплайн построить нельзя
+	if (size < 3) {
+		ws.coef.c[0] = ws.coef.c[size - 1] = Real(0);
+		return;
+	}
+
+	const size_t m = size - 2; //Число неизвестных c{1} ... c{n-1}
+	size_t Bint = blockInterior > 0 ? blockInterior : 4096; //Размер каждого блока (количество внутренних точек)
+	size_t M = (m + Bint - 1) / Bint; //Число блоков с округлением вверх
+	size_t maxM = (size - 1) / 2; //Ограничение сверху, гарантирует, что в каждом блоке есть хотя бы 1 точка
+	if (M > maxM) M = maxM;
+	if (M < 1) M = 1;
+	//Равномерное распределение границ по индексам
+	std::vector<size_t> bnd(M + 1); 
+	for (size_t b = 0; b <= M; ++b)
+		bnd[b] = (b * (size - 1)) / M;
+	//len - число внутренних точек блока
+	size_t maxLen = 0;
+	for (long long b = 0; b < M; ++b)
+		maxLen = std::max(maxLen, bnd[b + 1] - bnd[b] - 1);
+	//Выражение зависимостей между блоками (коэффициентами перед ними)
+	std::vector<Real> lcL(M), lcR(M), lc0(M);
+	std::vector<Real> rcL(M), rcR(M), rc0(M);
+	const size_t mInt = M - 1;
+	//Поддиагональ, диагональ, наддиагональ, правая часть пирведенной системы для границ
+	std::vector<Real> P(mInt), Q(mInt), R(mInt), S(mInt);
+	//Значения границ блоков
+	std::vector<Real> z(M + 1, Real(0));
+
+#pragma omp parallel
+	{
+		//У каждого потока свои локальные векторы
+		std::vector<Real> alpha(maxLen + 2);
+		std::vector<Real> beta(maxLen + 2);
+		std::vector<Real> dl(maxLen + 2);
+
+#pragma omp for schedule(static)
+		for (size_t b = 0; b < M; ++b) {
+			const size_t lb = bnd[b] + 1; //Первый внутренний индекс блока
+			const size_t rb = bnd[b + 1] - 1; //Последний внутренний индекс блока
+			const size_t len = rb - lb + 1; //Количество внутренних точек в блоке
+			//Независимая обработка каждого блока 
+			for (size_t t = 0; t <= len; ++t) {
+				//Подсчет части выражения дл удобства
+				const size_t j = lb + t;
+				const Real h = x[j] - x[j - 1];
+				dl[t] = (y[j] - y[j - 1]) / h;
+			}
+
+			Real af = 0, bf = 0, gf = 1; //Коэффициенты для прямого кода
+			Real ab = 0, bb = 0, gb = 1; //Коэффициенты для обратного кода
+
+			for (size_t t = 0; t < len; ++t) {
+				//Индексы для прямого и обратного ходов
+				const size_t iF = lb + t;
+				const size_t iB = rb - t;
+				//Прямой ход
+				const Real AF = x[iF] - x[iF - 1];
+				const Real BF = x[iF + 1] - x[iF];
+				const Real CF = Real(2) * (AF + BF);
+				const Real FF = Real(6) * (dl[t + 1] - dl[t]);
+
+				Real den = CF + AF * af;
+				af = -BF / den;
+				bf = (FF - AF * bf) / den;
+				gf = -AF * gf / den;
+				//Обратный ход
+				if (iB == iF) {
+					den = CF + BF * ab;
+					ab = -AF / den;
+					bb = (FF - BF * bb) / den;
+					gb = -BF * gb / den;
+				}
+				else {
+					const size_t tB = iB - lb;
+					const Real AB = x[iB] - x[iB - 1];
+					const Real BB = x[iB + 1] - x[iB];
+					const Real CB = Real(2) * (AB + BB);
+					const Real FB = Real(6) * (dl[tB + 1] - dl[tB]);
+
+					den = CB + BB * ab;
+					ab = -AB / den;
+					bb = (FB - BB * bb) / den;
+					gb = -BB * gb / den;
+				}
+			}
+			rcL[b] = gf; rcR[b] = af; rc0[b] = bf;
+			lcL[b] = ab; lcR[b] = gb; lc0[b] = bb;
+		}
+		//Построение редуцированной системы
+#pragma omp for schedule(static)
+		for (size_t b = 1; b < M; ++b) {
+			const size_t k = bnd[b]; //Индекс границы между блоком b-1 и b
+			const Real A = x[k] - x[k - 1];
+			const Real B = x[k + 1] - x[k];
+			const Real C = Real(2) * (A + B);
+			const Real F = Real(6) * ((y[k + 1] - y[k]) / B - (y[k] - y[k - 1]) / A);
+			const size_t i = b - 1;
+			//Формирование системы для границ
+			P[i] = A * rcL[b - 1];
+			Q[i] = A * rcR[b - 1] + C + B * lcL[b];
+			R[i] = B * lcR[b];
+			S[i] = F - A * rc0[b - 1] - B * lc0[b];
+		}
+		//Метод прогонки Томаса для этой системы (выполняет один поток)
+#pragma omp single
+		{
+			if (mInt > 0) {
+				std::vector<Real> cp(mInt), dp(mInt);
+				cp[0] = R[0] / Q[0];
+				dp[0] = S[0] / Q[0];
+
+				for (size_t i = 1; i < mInt; ++i) {
+					const Real den = Q[i] - P[i] * cp[i - 1];
+					cp[i] = R[i] / den;
+					dp[i] = (S[i] - P[i] * dp[i - 1]) / den;
+				}
+				z[mInt] = dp[mInt - 1];
+				for (size_t i = mInt - 2; i >= 0; --i)
+					z[i + 1] = dp[i] - cp[i] * z[i + 2];
+				for (size_t b = 1; b < M; ++b)
+					ws.coef.c[bnd[b]] = z[b];
+			}
+		}
+
+#pragma omp for schedule(static)
+		for (size_t b = 0; b < M; ++b) {
+			const size_t lb = bnd[b] + 1;
+			const size_t rb = bnd[b + 1] - 1;
+			const size_t len = rb - lb + 1;
+
+			for (size_t t = 0; t <= len; ++t) {
+				const size_t j = lb + t;
+				const Real h = x[j] - x[j - 1];
+				dl[t] = (y[j] - y[j - 1]) / h;
+			}
+			//Известны левая и правая границы
+			const Real L = ws.coef.c[bnd[b]];
+			const Real Rv = ws.coef.c[bnd[b + 1]];
+			//Стандартная прогонка для каждого блока - прямой ход
+			Real aPrev = 0, bPrev = 0;
+			for (size_t i = lb; i <= rb; ++i) {
+				const size_t t = i - lb;
+				const Real A = x[i] - x[i - 1];
+				const Real B = x[i + 1] - x[i];
+				const Real C = Real(2) * (A + B);
+				const Real F = Real(6) * (dl[t + 1] - dl[t]);
+
+				const Real den = C - A * aPrev;
+				const Real ai = B / den;
+				const Real bi = ((i == lb) ? (F - A * L) : (F - A * bPrev)) / den;
+				alpha[t] = ai;
+				beta[t] = bi;
+				aPrev = ai;
+				bPrev = bi;
+			}
+			//Обратный ход
+			Real cNext = Rv;
+			for (size_t i = rb; i >= lb; --i) {
+				const size_t t = i - lb;
+				const Real ci = beta[t] - alpha[t] * cNext;
+				ws.coef.c[i] = ci;
+				cNext = ci;
+			}
+		}
+	}
+	ws.coef.c[0] = Real(0);
+	ws.coef.c[size - 1] = Real(0);
 }
 
 void computeBD(
@@ -161,6 +340,7 @@ const splineCoeff& createSpline(
 	const size_t size = x.size();
 	ws.resize(size);
 	if (method == Methods::Thomas) sweepMethod(x, y, ws);
+	else if (method == Methods::BlockThomas) sweepBlockThomas(x, y, ws, 4096);
 	else cyclicReductionMethod(x, y, ws);
 	computeBD(x, y, ws);
 	return ws.coef;
