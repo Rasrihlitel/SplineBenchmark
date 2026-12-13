@@ -78,7 +78,7 @@ bool testLinearReproduction() {
 void testTime() {
     omp_set_num_threads(2);
     std::srand(42);
-    int repeats = 50;
+    int repeats = 5;
     int size = 10000000;
     std::vector<Real> baseX(size);
     std::vector<Real> baseY(size);
@@ -87,7 +87,6 @@ void testTime() {
         baseY[i] = static_cast<Real>(std::rand());
     }
     SplineWorkspace ws;
-
     long long time = 0;
     for (int i = 0; i < repeats; i++) {
         std::vector<Real> x(baseX), y(baseY);

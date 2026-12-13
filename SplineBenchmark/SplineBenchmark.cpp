@@ -3,6 +3,8 @@
 #include <iomanip>
 #include <cmath>
 #include <stdexcept>
+#include <omp.h>
+#include <thread>
 #include "splineFunc.h"
 #include "tests.h"
 

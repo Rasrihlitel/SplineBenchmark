@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <fstream>
 #include <omp.h>
+#include <mkl_lapacke.h>
 
 //Подготовка входных координат
 void prepareCoord(std::vector<Real>& x, std::vector<Real>& y) {
@@ -101,7 +102,10 @@ void cyclicReductionParallel(
 		size_t step = 2 * stride;
 #pragma omp parallel for schedule(static)
 		for (size_t i = stride; i < size; i += step) {
-			x[1 + i] = (d[i] - a[i] * x[1 + i - stride]) / b[i];
+			const Real right = (i + stride < size)
+				? c[i] * x[1 + i + stride]
+				: Real(0);
+			x[1 + i] = (d[i] - a[i] * x[1 + i - stride] - right) / b[i];
 		}
 		size_t right_edge = ((size - 1) / step) * step + stride;
 		if (right_edge < size && right_edge + stride >= size) {
@@ -275,7 +279,6 @@ void sweepBlockThomas(
 			const size_t lb = bnd[b] + 1;
 			const size_t rb = bnd[b + 1] - 1;
 			const size_t len = rb - lb + 1;
-
 			for (size_t t = 0; t <= len; ++t) {
 				const size_t j = lb + t;
 				const Real h = x[j] - x[j - 1];
@@ -313,6 +316,38 @@ void sweepBlockThomas(
 	}
 	ws.coef.c[0] = Real(0);
 	ws.coef.c[size - 1] = Real(0);
+}
+
+void sweepMethodMKL(
+	const std::vector<Real>& x,
+	const std::vector<Real>& y,
+	SplineWorkspace& ws
+) {
+	const size_t size = x.size();
+	if (size < 3) {
+		ws.coef.c[0] = ws.coef.c[size - 1] = Real(0);
+		return;
+	}
+	const size_t n = size - 2;
+	for (size_t k = 0; k < n; ++k) {
+		const size_t i = k + 1;
+		ws.PCR_c[k] = x[i + 1] - x[i];
+		ws.PCR_b[k] = Real(2) * ((x[i] - x[i - 1]) + ws.PCR_c[k]);
+		ws.PCR_d[k] = Real(6) * ((y[i + 1] - y[i]) / ws.PCR_c[k]
+			- (y[i] - y[i - 1]) / (x[i] - x[i - 1]));
+	}
+	lapack_int info;
+#ifdef USE_FLOAT
+	info = LAPACKE_sptsv(LAPACK_COL_MAJOR, (lapack_int)n, 1,
+		ws.PCR_b.data(), ws.PCR_c.data(), ws.PCR_d.data(), (lapack_int)n);
+#else
+	info = LAPACKE_dptsv(LAPACK_COL_MAJOR, (lapack_int)n, 1,
+		ws.PCR_b.data(), ws.PCR_c.data(), ws.PCR_d.data(), (lapack_int)n);
+#endif
+	if (info != 0)
+		throw std::runtime_error("LAPACKE_?ptsv failed: matrix is not SPD");
+	for (size_t k = 0; k < n; ++k) ws.coef.c[k + 1] = ws.PCR_d[k];
+	ws.coef.c[0] = ws.coef.c[size - 1] = Real(0);
 }
 
 void computeBD(

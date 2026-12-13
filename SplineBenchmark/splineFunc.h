@@ -71,6 +71,13 @@ void cyclicReductionMethod(
 	SplineWorkspace& ws
 );
 
+//Решение трехдиагональной матрицы через LAPACK MKL (LDL^T, аналог Томаса)
+void sweepMethodMKL(
+	const std::vector<Real>& x,
+	const std::vector<Real>& y,
+	SplineWorkspace& ws
+);
+
 //Вычисление коэффициентов сплайна
 const splineCoeff& createSpline(
 	const std::vector<Real>& x,
