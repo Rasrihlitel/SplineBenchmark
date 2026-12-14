@@ -17,7 +17,7 @@
 
 //Выбор метода
 #ifndef SPLINE_METHOD
-#define SPLINE_METHOD 0   //0 = Thomas, 1 = PCR, 2 = BlockThomas, 3 = ThomasMKL
+#define SPLINE_METHOD 0  //0 = Thomas, 1 = PCR, 2 = BlockThomas, 3 = ThomasMKL
 #endif
 
 #endif //REALTYPE_H

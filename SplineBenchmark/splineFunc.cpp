@@ -156,7 +156,7 @@ void sweepBlockThomas(
 	}
 
 	const size_t m = size - 2; //Число неизвестных c{1} ... c{n-1}
-	size_t Bint = blockInterior > 0 ? blockInterior : 4096; //Размер каждого блока (количество внутренних точек)
+	size_t Bint = blockInterior > 0 ? blockInterior : 8192; //Размер каждого блока (количество внутренних точек)
 	size_t M = (m + Bint - 1) / Bint; //Число блоков с округлением вверх
 	size_t maxM = (size - 1) / 2; //Ограничение сверху, гарантирует, что в каждом блоке есть хотя бы 1 точка
 	if (M > maxM) M = maxM;
@@ -184,7 +184,6 @@ void sweepBlockThomas(
 		std::vector<Real> alpha(maxLen + 2);
 		std::vector<Real> beta(maxLen + 2);
 		std::vector<Real> dl(maxLen + 2);
-
 #pragma omp for schedule(static)
 		for (size_t b = 0; b < M; ++b) {
 			const size_t lb = bnd[b] + 1; //Первый внутренний индекс блока
@@ -197,10 +196,8 @@ void sweepBlockThomas(
 				const Real h = x[j] - x[j - 1];
 				dl[t] = (y[j] - y[j - 1]) / h;
 			}
-
 			Real af = 0, bf = 0, gf = 1; //Коэффициенты для прямого кода
 			Real ab = 0, bb = 0, gb = 1; //Коэффициенты для обратного кода
-
 			for (size_t t = 0; t < len; ++t) {
 				//Индексы для прямого и обратного ходов
 				const size_t iF = lb + t;
@@ -210,7 +207,6 @@ void sweepBlockThomas(
 				const Real BF = x[iF + 1] - x[iF];
 				const Real CF = Real(2) * (AF + BF);
 				const Real FF = Real(6) * (dl[t + 1] - dl[t]);
-
 				Real inv = Real(1) / (CF + AF * af);
 				af = -BF * inv;
 				bf = (FF - AF * bf) * inv;
@@ -260,7 +256,6 @@ void sweepBlockThomas(
 				std::vector<Real> cp(mInt), dp(mInt);
 				cp[0] = R[0] / Q[0];
 				dp[0] = S[0] / Q[0];
-
 				for (size_t i = 1; i < mInt; ++i) {
 					const Real den = Q[i] - P[i] * cp[i - 1];
 					cp[i] = R[i] / den;
@@ -273,7 +268,6 @@ void sweepBlockThomas(
 					ws.coef.c[bnd[b]] = z[b];
 			}
 		}
-
 #pragma omp for schedule(static)
 		for (size_t b = 0; b < M; ++b) {
 			const size_t lb = bnd[b] + 1;
@@ -377,8 +371,10 @@ const splineCoeff& createSpline(
 	sweepMethod(x, y, ws);
 #elif SPLINE_METHOD == 1
 	cyclicReductionMethod(x, y, ws);
-#else
+#elif SPLINE_METHOD == 2
 	sweepBlockThomas(x, y, ws);
+#elif SPLINE_METHOD == 3
+	sweepMethodMKL(x, y, ws);
 #endif
 	computeBD(x, y, ws);
 	return ws.coef;

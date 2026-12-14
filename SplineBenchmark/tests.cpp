@@ -76,8 +76,8 @@ bool testLinearReproduction() {
 
 //Пятый тест - тест по времени
 void testTime() {
-    omp_set_num_threads(2);
     std::srand(42);
+    omp_set_num_threads(1);
     int repeats = 5;
     int size = 10000000;
     std::vector<Real> baseX(size);
